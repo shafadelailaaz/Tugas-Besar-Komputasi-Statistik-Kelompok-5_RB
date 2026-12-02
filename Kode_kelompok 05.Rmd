@@ -1,0 +1,1229 @@
+---
+title: IMPLEMENTASI ALGORITMA PEMROGRAMAN ITERATIF UNTUK KLASTERISASI PERSEBARAN TITIK
+  PANAS (HOTSPOT) DI WILAYAH SUMATERA BAGIAN SELATAN MENGGUNAKAN DBSCAN
+author: "Kelompok 05"
+date: "25 November 2026"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+# 1. Persiapan Data
+
+```{r}
+
+library(readr)
+library(dplyr)
+library(sf)
+library(ggplot2)
+library(geosphere)
+
+hotspot <- read_csv(
+  "C:/Users/muham/Downloads/DL_FIRE_J1V-C2_842112/fire_archive_J1V-C2_842112.csv"
+)
+
+
+cat("ukuran dataset : ", dim(hotspot), "\n")
+cat("\n")
+
+cat("Struktur Data : \n")
+str(hotspot)
+cat("\n")
+
+cat("Missing Value : ", colSums(is.na(hotspot)), "\n")
+cat("\n")
+
+cat("Duplikasi Data : ", sum(duplicated(hotspot)), "\n")
+cat("\n")
+
+cat("Koordinat Latitude : \n")
+summary(hotspot$latitude)
+cat("Koordinat Longitude : \n")
+summary(hotspot$longitude)
+cat("\n")
+
+cat("Tanggal : ")
+hotspot$acq_date <- as.Date(
+  hotspot$acq_date,
+  format = "%Y-%m-%d"
+)
+range(hotspot$acq_date)
+
+
+cat("\n Nilai frp :")
+summary(hotspot$frp)
+cat("\n Kategori confidence :")
+table(hotspot$confidence)
+cat("\n Kategori daynight :")
+table(hotspot$daynight)
+cat("\n Kategori type :")
+table(hotspot$type)
+
+```
+
+# 2. Import Batas Administrasi dan Filter Wilayah Sumbagsel
+
+```{r}
+# Data Batas Administrasi
+adm1 <- st_read(file.choose())
+
+wilayah_sumbagsel <- adm1 %>%
+  filter(
+    shapeName %in% c(
+      "Jambi",
+      "South Sumatra",
+      "Bengkulu",
+      "Lampung"
+    )
+  )
+
+
+cat("\n Wilayah yang dipilih : \n")
+wilayah_sumbagsel$shapeName
+nrow(wilayah_sumbagsel)
+```
+
+**Visualisasi batas administrasi Sumbagsel**
+
+```{r}
+plot(
+  st_geometry(wilayah_sumbagsel),
+  col = "lightyellow",
+  main = "Peta Wilayah Sumbagsel"
+)
+```
+
+```{r}
+
+#Mengubah data hotspot menjadi objek spasial
+hotspot_sf <- st_as_sf(
+  hotspot,
+  coords = c("longitude", "latitude"),
+  crs = 4326,
+  remove = FALSE
+)
+
+#Menggabungkan hotspot dengan batas wilayah
+hasil_spasial <- st_join(
+  hotspot_sf,
+  wilayah_sumbagsel,
+  join = st_within,
+  left = TRUE
+)
+
+hotspot_sumbagsel <- hasil_spasial %>%
+  filter(!is.na(shapeName))
+```
+
+```{r}
+#Menghitung jumlah hotspot terpilih
+nrow(hotspot_sumbagsel)
+
+hotspot_sumbagsel %>%
+  st_drop_geometry() %>%
+  count(shapeName)
+```
+
+```{r}
+#Visualisasi persebaran hotspot di Sumbagsel
+plot(
+  st_geometry(wilayah_sumbagsel),
+  col = "white",
+  main = "Persebaran Hotspot di Wilayah Sumbagsel",
+  border = "black"
+)
+
+plot(
+  st_geometry(hotspot_sumbagsel),
+  add = TRUE,
+  col = "red",
+  pch = 16,
+  cex = 0.4
+)
+```
+
+# 3. Eksplorasi Data Hotspot Sumbagsel
+
+```{r}
+cat("struktur data : \n")
+str(hotspot_sumbagsel)
+cat("\n dimensi : \n")
+dim(hotspot_sumbagsel)
+
+# Ringkasan statistik koordinat
+summary(hotspot_sumbagsel$latitude)
+summary(hotspot_sumbagsel$longitude)
+
+# Ringkasan nilai FRP
+summary(hotspot_sumbagsel$frp)
+```
+
+```{r}
+
+#Menganalisis jumlah hotspot setiap provinsi
+nrow(hotspot_sumbagsel)
+
+jumlah_provinsi <- hotspot_sumbagsel %>%
+  st_drop_geometry() %>%
+  count(shapeName, name = "jumlah_hotspot")
+
+print(jumlah_provinsi)
+
+ggplot(jumlah_provinsi,
+       aes(x = reorder(shapeName, jumlah_hotspot),
+           y = jumlah_hotspot)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Jumlah Hotspot Berdasarkan Provinsi",
+    x = "Provinsi",
+    y = "Jumlah Hotspot"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# Menganalisis waktu deteksi hotspot
+hotspot_bulanan <- hotspot_sumbagsel %>%
+  st_drop_geometry() %>%
+  mutate(bulan = format(acq_date, "%Y-%m")) %>%
+  count(bulan, name = "jumlah_hotspot")
+
+print(hotspot_bulanan)
+
+ggplot(hotspot_bulanan,
+       aes(x = bulan, y = jumlah_hotspot, group = 1)) +
+  geom_line(color = "steelblue", linewidth = 1) +
+  geom_point(color = "red", size = 2) +
+  labs(
+    title = "Jumlah Deteksi Hotspot Berdasarkan Bulan",
+    x = "Bulan",
+    y = "Jumlah Hotspot"
+  ) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+#Melihat persebaran koordinat hotspot
+ggplot(hotspot_sumbagsel,
+       aes(x = longitude, y = latitude)) +
+  geom_point(color = "red", alpha = 0.5, size = 0.8) +
+  labs(
+    title = "Sebaran Koordinat Hotspot Sumbagsel",
+    x = "Longitude",
+    y = "Latitude"
+  ) +
+  theme_minimal()
+```
+
+# 4. Penentuan Parameter DBSCAN
+
+## 4.1 Menentukan nilai MinPts
+
+```{r}
+
+n <- nrow(hotspot_sumbagsel)
+
+# Menghitung logaritma natural
+nilai_ln <- log(n)
+minpts_minimum <- ceiling(nilai_ln)
+
+cat("Jumlah data:", n, "\n")
+cat("Nilai ln(n):", nilai_ln, "\n")
+cat("MinPts minimum:", minpts_minimum, "\n")
+```
+
+# 5. Perhitungan Matriks Jarak Haversine
+
+## 5.1 Membentuk matriks jarak dan K-distance
+
+```{r}
+
+koordinat <- hotspot_sumbagsel %>%
+  st_drop_geometry() %>%
+  select(longitude, latitude) %>%
+  as.matrix()
+
+dim(koordinat)
+# Menghitung matriks jarak dalam meter
+jarak <- distm(
+  koordinat,
+  fun = distHaversine
+)
+
+# Menghilangkan jarak titik terhadap dirinya sendiri
+diag(jarak) <- Inf
+
+k <- 8
+# Mengambil jarak tetangga ke-8 setiap titik
+k_distance <- apply(
+  jarak,
+  1,
+  function(x) sort(x)[k]
+)
+
+k_distance_sorted <- sort(k_distance)
+```
+
+## 5.2 Visualisasi K-Distance Graph
+
+```{r}
+data_kdistance <- data.frame(
+  urutan = seq_along(k_distance_sorted),
+  jarak = k_distance_sorted
+)
+
+ggplot(
+  data_kdistance,
+  aes(x = urutan, y = jarak)
+) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "K-Distance Graph Hotspot Sumbagsel",
+    x = "Urutan Titik",
+    y = "Jarak ke Tetangga ke-8 (meter)"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+# persentil ke-98
+batas_98 <- quantile(
+  k_distance_sorted,
+  0.98
+)
+
+data_zoom <- data_kdistance %>%
+  filter(jarak <= batas_98)
+
+#graf diperbesar
+ggplot(
+  data_zoom,
+  aes(x = urutan, y = jarak)
+) +
+  geom_line(color = "blue") +
+  labs(
+    title = "K-Distance Graph (Zoom 98%)",
+    x = "Urutan Titik",
+    y = "Jarak ke Tetangga ke-8 (meter)"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+#ringkasan Kuantil
+
+quantile(
+  k_distance_sorted,
+  probs = c(0.90, 0.95, 0.975, 0.98, 0.99, 1)
+)
+```
+
+## Menentukan kandidat Eps dengan metode elbow
+
+```{r}
+
+df_elbow <- data_zoom
+
+# Normalisasi sumbu X dan Y
+x_norm <- (df_elbow$urutan - min(df_elbow$urutan)) /
+  (max(df_elbow$urutan) - min(df_elbow$urutan))
+
+y_norm <- (df_elbow$jarak - min(df_elbow$jarak)) /
+  (max(df_elbow$jarak) - min(df_elbow$jarak))
+
+# Menghitung jarak tegak lurus setiap titik
+# terhadap garis yang menghubungkan titik awal dan akhir
+jarak_garis <- abs(y_norm - x_norm) / sqrt(2)
+
+# Menentukan posisi elbow
+posisi_elbow <- which.max(jarak_garis)
+
+eps_kandidat <- df_elbow$jarak[posisi_elbow]
+
+cat("Urutan titik elbow:",
+    df_elbow$urutan[posisi_elbow], "\n")
+
+cat("Kandidat Eps (meter):",
+    eps_kandidat, "\n")
+
+cat("Kandidat Eps (km):",
+    eps_kandidat / 1000, "\n")
+```
+
+##  Visualisasi titik elbow
+
+```{r}
+ggplot(df_elbow, aes(x = urutan, y = jarak)) +
+  geom_line(color = "steelblue") +
+  geom_point(
+    data = df_elbow[posisi_elbow, ],
+    color = "red",
+    size = 3
+  ) +
+  geom_vline(
+    xintercept = df_elbow$urutan[posisi_elbow],
+    linetype = "dashed",
+    color = "red"
+  ) +
+  labs(
+    title = "Deteksi Elbow Point K-Distance",
+    subtitle = paste(
+      "Kandidat Eps:",
+      round(eps_kandidat, 2), "meter"
+    ),
+    x = "Urutan Titik",
+    y = "Jarak ke Tetangga ke-8 (meter)"
+  ) +
+  theme_minimal()
+```
+
+# 6. Implementasi Algoritma DBSCAN Iteratif
+
+| Komponen         | Nilai                  |
+|------------------|------------------------|
+| Data             | 4.384 titik hotspot    |
+| Variabel         | Latitude dan longitude |
+| Metode jarak     | Haversine              |
+| Eps awal         | 9.962,17 meter         |
+| MinPts awal      | 9                      |
+| Algoritma        | DBSCAN manual          |
+| Perulangan utama | `for` dan `while`      |
+
+```{r}
+#Menyiapkan matriks jarak untuk DBSCAN
+diag(jarak) <- 0
+dim(jarak)
+head(diag(jarak))
+```
+
+```{r}
+
+#Pencarian tetangga
+cari_tetangga <- function(indeks, jarak, eps) {
+  tetangga <- which(jarak[indeks, ] <= eps)
+  return(tetangga)
+}
+```
+
+## Fungsi DBSCAN (perulangan FOR dan WHILE)
+
+```{r}
+dbscan_iteratif <- function(jarak, eps, minpts) {
+  n <- nrow(jarak)
+  
+  visited <- rep(FALSE, n)
+  hasil_cluster <- rep(0, n)
+  jumlah_cluster <- 0
+
+  # Perulangan untuk memeriksa setiap titik
+  for (i in 1:n) {
+    
+    if (visited[i]) {
+      next
+    }
+
+    visited[i] <- TRUE
+    tetangga <- which(jarak[i, ] <= eps)
+
+    
+    if (length(tetangga) < minpts) {
+      hasil_cluster[i] <- -1
+
+    } else {
+
+      # Membentuk cluster baru
+      jumlah_cluster <- jumlah_cluster + 1
+      hasil_cluster[i] <- jumlah_cluster
+      
+      antrian <- setdiff(tetangga, i)
+      posisi <- 1
+
+      # Perulangan untuk mengembangkan cluster
+      while (posisi <= length(antrian)) {
+        j <- antrian[posisi]
+        posisi <- posisi + 1
+
+        if (!visited[j]) {
+
+          visited[j] <- TRUE
+          tetangga_j <- which(jarak[j, ] <= eps)
+
+          if (length(tetangga_j) >= minpts) {
+
+            antrian <- union(
+              antrian,
+              tetangga_j
+            )
+
+          }
+        }
+
+        if (hasil_cluster[j] == 0 ||
+            hasil_cluster[j] == -1) {
+
+          hasil_cluster[j] <- jumlah_cluster
+
+        }
+
+      }
+    }
+  }
+
+  return(list(
+    cluster = hasil_cluster,
+    jumlah_cluster = jumlah_cluster,
+    visited = visited
+  ))
+}
+```
+
+## 6.4 Menjalankan algoritma dan memeriksa hasil awal
+
+```{r}
+# Menjalankan DBSCAN iteratif
+hasil_dbscan <- dbscan_iteratif(
+  jarak = jarak,
+  eps = 9962.17,
+  minpts = 9
+)
+
+#Gjumlah cluster
+hasil_dbscan$jumlah_cluster
+
+#jumlah titik noise
+sum(hasil_dbscan$cluster == -1)
+
+#jumlah titik yang masuk cluster
+sum(hasil_dbscan$cluster > 0)
+
+# Memeriksa apakah semua titik sudah dikunjungi
+all(hasil_dbscan$visited)
+```
+
+# 7. Hasil Klasterisasi 
+
+```{r peta-hasil-dbscan, fig.width=14, fig.height=10, fig.align='center', dpi=300}
+# Menambahkan label cluster ke data hotspot
+hotspot_hasil <- hotspot_sumbagsel %>%
+  mutate(
+    cluster = hasil_dbscan$cluster,
+    kategori = ifelse(
+      cluster == -1,
+      "Noise",
+      paste("Cluster", cluster)
+    )
+  )
+
+#urutan label cluster untuk legenda
+level_cluster <- sort(unique(
+  hotspot_hasil$cluster[hotspot_hasil$cluster > 0]
+))
+
+level_kategori <- c("Noise", paste("Cluster", level_cluster))
+
+warna_cluster <- grDevices::hcl.colors(
+  n = length(level_cluster),
+  palette = "Dynamic"
+)
+
+warna_kategori <- c(
+  "Noise" = "#171717",
+  stats::setNames(warna_cluster, paste("Cluster", level_cluster))
+)
+
+hotspot_hasil_peta <- hotspot_hasil %>%
+  mutate(
+    kategori = factor(kategori, levels = level_kategori)
+  ) %>%
+  arrange(cluster != -1)
+
+# Membuat peta persebaran hasil clustering
+ggplot() +
+  # Poligon batas administrasi provinsi
+  geom_sf(
+    data = wilayah_sumbagsel,
+    fill = "#F5F5F0",
+    color = "#555555",
+    linewidth = 0.45
+  ) +
+  # Titik hotspot dengan warna sesuai label cluster
+  geom_sf(
+    data = hotspot_hasil_peta,
+    aes(color = kategori),
+    size = 1.15,
+    alpha = 0.88
+  ) +
+  scale_color_manual(
+    name = "Hasil pengelompokan",
+    values = warna_kategori,
+    breaks = level_kategori,
+    drop = FALSE
+  ) +
+  coord_sf(expand = FALSE) +
+  labs(
+    title = "Peta Klasterisasi Titik Panas dengan DBSCAN Iteratif",
+    subtitle = paste0(
+      "Wilayah Sumbagsel | Eps = 9.962,17 meter | MinPts = 9",
+      " | Jumlah cluster = ", length(level_cluster),
+      " | Noise = ", sum(hotspot_hasil$cluster == -1)
+    ),
+    caption = "Sumber data: NASA FIRMS dan batas administrasi geoBoundaries ADM1",
+    x = "Bujur (Longitude)",
+    y = "Lintang (Latitude)"
+  ) +
+  guides(
+    color = guide_legend(
+      ncol = 6,
+      byrow = TRUE,
+      override.aes = list(size = 2.5, alpha = 1)
+    )
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    plot.subtitle = element_text(size = 10),
+    plot.caption = element_text(size = 8, color = "grey35"),
+    axis.title = element_text(face = "bold"),
+    panel.grid.major = element_line(color = "grey88", linewidth = 0.25),
+    legend.position = "bottom",
+    legend.title = element_text(face = "bold", size = 9),
+    legend.text = element_text(size = 7.5),
+    legend.key.height = grid::unit(0.35, "cm"),
+    legend.key.width = grid::unit(0.55, "cm"),
+    legend.spacing.x = grid::unit(0.12, "cm"),
+    plot.margin = margin(10, 12, 10, 12)
+  )
+```
+
+```{r}
+# Menampilkan seluruh cluster
+print(ukuran_cluster, n = Inf)
+
+# Cluster dengan anggota kurang dari MinPts
+cluster_kecil <- ukuran_cluster %>%
+  filter(jumlah_titik < 9)
+
+# Menampilkan hasil pemeriksaan
+print(cluster_kecil)
+
+# Menghitung jumlah cluster yang ukurannya kurang dari 9
+cat(
+  "Jumlah cluster di bawah MinPts:",
+  nrow(cluster_kecil),
+  "\n"
+)
+```
+
+```{r}
+# Memeriksa distribusi label cluster
+table(hasil_dbscan$cluster)
+
+# Memeriksa total anggota cluster
+sum(hasil_dbscan$cluster > 0)
+
+# Memeriksa jumlah noise
+sum(hasil_dbscan$cluster == -1)
+
+# Memeriksa jumlah cluster
+length(unique(
+  hasil_dbscan$cluster[hasil_dbscan$cluster > 0]
+))
+```
+
+## Pemeriksaan detail cluster kecil 
+
+```{r}
+indeks_core_kecil <- which(
+  core_point &
+  hasil_dbscan$cluster %in% c(57, 58)
+)
+
+# Memeriksa tetangga masing-masing core point
+for (i in indeks_core_kecil) {
+
+  tetangga <- which(jarak[i, ] <= 9962.17)
+
+  cat("\n-------------------------\n")
+  cat("Indeks titik:", i, "\n")
+  cat("Cluster titik:", hasil_dbscan$cluster[i], "\n")
+  cat("Jumlah tetangga:", length(tetangga), "\n")
+
+  cat("Label cluster tetangganya:\n")
+
+  print(table(
+    hasil_dbscan$cluster[tetangga]
+  ))
+}
+```
+
+# 8. Pengukuran dan Analisis Kinerja Algoritma Iteratif
+
+## Fungsi DBSCAN iteratif dengan pencatat kinerja
+
+```{r}
+
+dbscan_iteratif_kinerja <- function(jarak, eps, minpts) {
+
+  n <- nrow(jarak)
+
+  visited <- rep(FALSE, n)
+  hasil_cluster <- rep(0, n)
+
+  jumlah_cluster <- 0
+
+  # Penghitung proses iterasi
+  iterasi_for <- 0
+  iterasi_while <- 0
+  pemeriksaan_tetangga <- 0
+
+  waktu_awal <- Sys.time()
+
+  # Perulangan utama
+  for (i in 1:n) {
+
+    iterasi_for <- iterasi_for + 1
+
+    if (visited[i]) next
+
+    visited[i] <- TRUE
+
+    tetangga <- which(jarak[i, ] <= eps)
+    pemeriksaan_tetangga <- pemeriksaan_tetangga + 1
+
+    if (length(tetangga) < minpts) {
+
+      hasil_cluster[i] <- -1
+
+    } else {
+
+      jumlah_cluster <- jumlah_cluster + 1
+      hasil_cluster[i] <- jumlah_cluster
+
+      antrian <- setdiff(tetangga, i)
+      posisi <- 1
+
+      # Perulangan perluasan cluster
+      while (posisi <= length(antrian)) {
+
+        iterasi_while <- iterasi_while + 1
+
+        j <- antrian[posisi]
+        posisi <- posisi + 1
+
+        if (!visited[j]) {
+
+          visited[j] <- TRUE
+
+          tetangga_j <- which(jarak[j, ] <= eps)
+          pemeriksaan_tetangga <- pemeriksaan_tetangga + 1
+
+          if (length(tetangga_j) >= minpts) {
+            antrian <- union(antrian, tetangga_j)
+          }
+        }
+
+        if (hasil_cluster[j] == 0 ||
+            hasil_cluster[j] == -1) {
+
+          hasil_cluster[j] <- jumlah_cluster
+        }
+      }
+    }
+  }
+
+  waktu_akhir <- Sys.time()
+
+  waktu_eksekusi <- as.numeric(
+    difftime(waktu_akhir, waktu_awal, units = "secs")
+  )
+
+  return(list(
+    cluster = hasil_cluster,
+    jumlah_cluster = jumlah_cluster,
+    visited = visited,
+    iterasi_for = iterasi_for,
+    iterasi_while = iterasi_while,
+    pemeriksaan_tetangga = pemeriksaan_tetangga,
+    waktu_eksekusi = waktu_eksekusi
+  ))
+}
+
+```
+
+## Pengukuran satu kali eksekusi dan aktivitas iterasi
+
+```{r}
+
+hasil_kinerja <- dbscan_iteratif_kinerja(
+  jarak = jarak,
+  eps = 9962.17,
+  minpts = 9
+)
+
+cat("Jumlah cluster:",
+    hasil_kinerja$jumlah_cluster, "\n")
+
+cat("Iterasi FOR:",
+    hasil_kinerja$iterasi_for, "\n")
+
+cat("Iterasi WHILE:",
+    hasil_kinerja$iterasi_while, "\n")
+
+cat("Pemeriksaan tetangga:",
+    hasil_kinerja$pemeriksaan_tetangga, "\n")
+
+cat("Waktu eksekusi:",
+    hasil_kinerja$waktu_eksekusi, "detik\n")
+
+```
+
+## Membandingkan hasil fungsi utama dan fungsi kinerja
+
+```{r}
+
+identik <- identical(
+  hasil_dbscan$cluster,
+  hasil_kinerja$cluster
+)
+
+cat("Apakah hasil cluster identik?",
+    identik, "\n")
+
+```
+
+## Pengukuran waktu eksekusi sebanyak 10 kali
+
+```{r}
+
+# Menyiapkan penyimpanan waktu
+waktu_pengujian <- numeric(10)
+
+# Melakukan 10 kali pengujian
+for (i in 1:10) {
+
+  hasil_uji <- dbscan_iteratif_kinerja(
+    jarak = jarak,
+    eps = 9962.17,
+    minpts = 9
+  )
+
+  waktu_pengujian[i] <-
+    hasil_uji$waktu_eksekusi
+
+}
+
+# Ringkasan hasil
+cat("Waktu setiap pengujian:\n")
+print(waktu_pengujian)
+
+cat("\nRata-rata waktu:",
+    mean(waktu_pengujian), "detik\n")
+
+cat("Standar deviasi:",
+    sd(waktu_pengujian), "detik\n")
+
+cat("Waktu minimum:",
+    min(waktu_pengujian), "detik\n")
+
+cat("Waktu maksimum:",
+    max(waktu_pengujian), "detik\n")
+
+```
+
+## Pengukuran kebutuhan memori matriks jarak
+
+```{r}
+
+# Menghitung jumlah elemen matriks
+jumlah_elemen <- length(jarak)
+
+# Mengukur ukuran objek matriks
+ukuran_matriks <- object.size(jarak)
+
+# Mengubah ukuran menjadi MiB
+ukuran_mib <- as.numeric(ukuran_matriks) / (1024^2)
+
+cat("Dimensi matriks:", dim(jarak), "\n")
+
+cat("Jumlah elemen:", jumlah_elemen, "\n")
+
+cat("Ukuran matriks:",
+    round(ukuran_mib, 2), "MiB\n")
+
+```
+
+## Menentukan ukuran data untuk eksperimen
+
+```{r}
+
+# Menentukan ukuran data
+ukuran_data <- c(500, 1000, 2000, 4384)
+
+# Memastikan jumlah data tersedia
+n_total <- nrow(koordinat)
+
+# Mengacak indeks secara konsisten
+set.seed(123)
+urutan_indeks <- sample(seq_len(n_total))
+
+# Memeriksa ukuran data
+cat("Jumlah data tersedia:", n_total, "\n")
+cat("Ukuran pengujian:", ukuran_data, "\n")
+
+```
+
+## Eksperimen waktu eksekusi berdasarkan ukuran data
+
+```{r}
+
+hasil_eksperimen <- data.frame()
+
+# Pengujian untuk setiap ukuran data
+for (ukuran in ukuran_data) {
+
+  cat("\nMengolah data sebanyak:", ukuran, "\n")
+  indeks_sub <- urutan_indeks[1:ukuran]
+
+  koordinat_sub <- koordinat[
+    indeks_sub, , drop = FALSE
+  ]
+
+  # matriks jarak Haversine
+  jarak_sub <- geosphere::distm(
+    koordinat_sub,
+    fun = geosphere::distHaversine
+  )
+
+  diag(jarak_sub) <- 0
+
+  dbscan_iteratif_kinerja(
+    jarak_sub,
+    eps = 9962.17,
+    minpts = 9
+  )
+
+  # Menyimpan waktu 10 pengujian
+  waktu_uji <- numeric(10)
+  for (i in 1:10) {
+
+    hasil_uji <- dbscan_iteratif_kinerja(
+      jarak = jarak_sub,
+      eps = 9962.17,
+      minpts = 9
+    )
+
+    waktu_uji[i] <- hasil_uji$waktu_eksekusi
+  }
+
+  hasil_eksperimen <- rbind(
+    hasil_eksperimen,
+    data.frame(
+      jumlah_data = ukuran,
+      rata_rata = mean(waktu_uji),
+      standar_deviasi = sd(waktu_uji),
+      minimum = min(waktu_uji),
+      maksimum = max(waktu_uji)
+    )
+  )
+
+  # Menghapus matriks sementara
+  rm(jarak_sub, koordinat_sub)
+  gc()
+}
+
+print(hasil_eksperimen)
+
+```
+
+## Eksperimen aktivitas iterasi berdasarkan ukuran data
+
+```{r}
+
+hasil_aktivitas <- data.frame()
+
+for (ukuran in ukuran_data) {
+
+  indeks_sub <- urutan_indeks[1:ukuran]
+
+  koordinat_sub <- koordinat[
+    indeks_sub, , drop = FALSE
+  ]
+
+  jarak_sub <- geosphere::distm(
+    koordinat_sub,
+    fun = geosphere::distHaversine
+  )
+
+  diag(jarak_sub) <- 0
+
+  hasil_uji <- dbscan_iteratif_kinerja(
+    jarak = jarak_sub,
+    eps = 9962.17,
+    minpts = 9
+  )
+
+  hasil_aktivitas <- rbind(
+    hasil_aktivitas,
+    data.frame(
+      jumlah_data = ukuran,
+      jumlah_cluster = hasil_uji$jumlah_cluster,
+      iterasi_for = hasil_uji$iterasi_for,
+      iterasi_while = hasil_uji$iterasi_while,
+      pemeriksaan_tetangga =
+        hasil_uji$pemeriksaan_tetangga
+    )
+  )
+
+  rm(jarak_sub, koordinat_sub)
+  gc()
+}
+
+print(hasil_aktivitas)
+
+```
+
+#### Visualisasi tambahan 
+
+```{r}
+library(leaflet)
+
+
+# 7.1 Peta Satelit Hasil Klasterisasi DBSCAN Iteratif
+
+# Menggabungkan hasil cluster dengan data hotspot
+hotspot_hasil <- hotspot_sumbagsel %>%
+  mutate(
+    cluster = hasil_dbscan$cluster,
+    kategori = ifelse(
+      cluster == -1,
+      "Noise",
+      paste("Cluster", cluster)
+    )
+  )
+
+# Menyiapkan warna untuk setiap cluster
+level_cluster <- sort(unique(
+  hotspot_hasil$cluster[hotspot_hasil$cluster > 0]
+))
+
+warna_cluster <- grDevices::hcl.colors(
+  length(level_cluster),
+  palette = "Dynamic"
+)
+
+warna_kategori <- c(
+  "Noise" = "#000000",
+  stats::setNames(
+    warna_cluster,
+    paste("Cluster", level_cluster)
+  )
+)
+
+# Memberikan warna pada setiap titik hotspot
+hotspot_hasil <- hotspot_hasil %>%
+  mutate(
+    warna = unname(
+      warna_kategori[kategori]
+    ),
+    keterangan = ifelse(
+      cluster == -1,
+      "Noise",
+      paste("Cluster", cluster)
+    )
+  )
+
+# Menyesuaikan sistem koordinat
+hotspot_peta <- st_transform(
+  hotspot_hasil,
+  crs = 4326
+)
+
+wilayah_peta <- st_transform(
+  wilayah_sumbagsel,
+  crs = 4326
+)
+
+# Membuat peta satelit interaktif
+peta_dbscan <- leaflet(
+  options = leafletOptions(
+    preferCanvas = TRUE
+  )
+) %>%
+
+  # Basemap citra satelit
+  addProviderTiles(
+    "Esri.WorldImagery",
+    group = "Citra Satelit"
+  ) %>%
+
+  # Menambahkan batas provinsi
+  addPolygons(
+    data = wilayah_peta,
+    fill = FALSE,
+    color = "white",
+    weight = 2,
+    opacity = 0.9,
+    group = "Batas Provinsi",
+    popup = ~shapeName
+  ) %>%
+
+  # Menambahkan titik hotspot hasil DBSCAN
+  addCircleMarkers(
+    data = hotspot_peta,
+    radius = 3,
+    color = ~warna,
+    fillColor = ~warna,
+    fillOpacity = 0.9,
+    stroke = FALSE,
+    group = "Hasil DBSCAN",
+    popup = ~paste0(
+      "<b>", keterangan, "</b>",
+      "<br>Provinsi: ", shapeName,
+      "<br>Latitude: ", latitude,
+      "<br>Longitude: ", longitude,
+      "<br>FRP: ", frp
+    )
+  ) %>%
+
+  # Legenda
+  addLegend(
+    position = "bottomright",
+    colors = c(
+      unname(warna_kategori["Noise"]),
+      unname(warna_kategori[paste(
+        "Cluster", level_cluster
+      )])
+    ),
+    labels = c(
+      "Noise",
+      paste("Cluster", level_cluster)
+    ),
+    title = "Hasil Clustering",
+    opacity = 1
+  ) %>%
+
+  # Kontrol layer
+  addLayersControl(
+    overlayGroups = c(
+      "Batas Provinsi",
+      "Hasil DBSCAN"
+    ),
+    options = layersControlOptions(
+      collapsed = TRUE
+    )
+  ) %>%
+
+  # Informasi peta
+  addControl(
+    paste0(
+      "<b>DBSCAN ITERATIF</b><br>",
+      "Jumlah Cluster: ", length(level_cluster),
+      "<br>Jumlah Noise: ",
+      sum(hotspot_hasil$cluster == -1)
+    ),
+    position = "topleft"
+  )
+
+# Menampilkan peta
+peta_dbscan
+
+```
+
+```{r}
+library(ggplot2)
+
+# Data hasil pengujian
+data_waktu <- data.frame(
+  jumlah_data = factor(
+    c(500, 1000, 2000, 4384),
+    levels = c(500, 1000, 2000, 4384)
+  ),
+  rata_rata = c(
+    0.004844546,
+    0.025610471,
+    0.079282713,
+    0.585861373
+  )
+)
+
+# Membuat grafik
+grafik <- ggplot(data_waktu,
+                 aes(x = jumlah_data,
+                     y = rata_rata)) +
+
+  geom_col(
+    fill = "#D98A3A",
+    color = "#F8E8D2",
+    width = 0.65
+  ) +
+
+  geom_text(
+    aes(label = sprintf("%.4f", rata_rata)),
+    vjust = -0.6,
+    color = "#604536",
+    size = 4,
+    fontface = "bold"
+  ) +
+
+  labs(
+    title = "WAKTU EKSEKUSI BERDASARKAN UKURAN DATA",
+    x = "Jumlah Titik Hotspot",
+    y = "Rata-rata Waktu (detik)"
+  ) +
+
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    plot.background = element_rect(
+      fill = "white",
+      color = NA
+    ),
+    panel.background = element_rect(
+      fill = "white",
+      color = NA
+    ),
+    panel.grid.major = element_line(
+      color = "#604536",
+      linewidth = 0.3
+    ),
+    panel.grid.minor = element_blank(),
+
+    plot.title = element_text(
+      color = "#604536",
+      face = "bold",
+      size = 14,
+      hjust = 0.5
+    ),
+
+    axis.title = element_text(
+      color = "#604536",
+      face = "bold",
+      size = 11
+    ),
+
+    axis.text = element_text(
+      color = "#604536",
+      size = 10
+    )
+  )
+
+# Tampilkan grafik
+print(grafik)
+
+# Simpan grafik
+ggsave(
+  "grafik_waktu_eksekusi_dbscan.png",
+  plot = grafik,
+  width = 9,
+  height = 5,
+  dpi = 300,
+  bg = "white"
+)
+
+```
