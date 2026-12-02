@@ -117,7 +117,3 @@ Repositori ini disusun untuk memisahkan setiap berkas penelitian berdasarkan jen
 2. Manuel Frederika (124450039)
 3. Muhammad Rizaldi (124450093)
 4. Shafa Delaila Azzahra (124450124)
-
----
-
-*Dibuat untuk memenuhi Tugas Besar Mata Kuliah Komputasi Statistik, Program Studi Sains Data, Fakultas Sains, Institut Teknologi Sumatera (2026).* 
